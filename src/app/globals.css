@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/*
+ * Paleta Mady Pilates — derivada del análisis de identidad de @mady_pilates:
+ * lavanda/malva apagado, crema cálido, ciruela oscuro para texto, dorado
+ * apagado como acento puntual. Nada saturado ni "neón fitness".
+ */
+:root {
+  --background: #faf6f2;
+  --foreground: #2b2230;
+
+  --card: #fffdfb;
+  --card-foreground: #2b2230;
+
+  --primary: #6f5476;
+  --primary-foreground: #fffdfb;
+
+  --secondary: #e7dee7;
+  --secondary-foreground: #2b2230;
+
+  --muted: #f1ebee;
+  --muted-foreground: #6b5d6e;
+
+  --accent: #c6a567;
+  --accent-foreground: #2b2230;
+
+  --destructive: #b3564f;
+  --destructive-foreground: #fffdfb;
+
+  --border: #e3d9e2;
+  --ring: #6f5476;
+
+  --radius: 1rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1620;
+    --foreground: #f3edf2;
+
+    --card: #241c28;
+    --card-foreground: #f3edf2;
+
+    --primary: #b79abd;
+    --primary-foreground: #1c1620;
+
+    --secondary: #332b38;
+    --secondary-foreground: #f3edf2;
+
+    --muted: #2a222e;
+    --muted-foreground: #b3a6b6;
+
+    --accent: #d4b876;
+    --accent-foreground: #1c1620;
+
+    --destructive: #d17d76;
+    --destructive-foreground: #1c1620;
+
+    --border: #3a313f;
+    --ring: #b79abd;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 0.25rem);
+  --radius-sm: calc(var(--radius) - 0.5rem);
+
+  --font-sans: var(--font-manrope);
+  --font-display: var(--font-fraunces);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}

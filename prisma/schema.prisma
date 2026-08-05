@@ -1,0 +1,433 @@
+// Esquema de datos de Mady Pilates.
+// Todas las tablas de negocio llevan studioId desde el día uno: el proyecto
+// sirve a un único centro hoy, pero pasar a multi-tenant en el futuro es
+// agregar filas de Studio + un resolver de tenant, no reescribir el modelo.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ---------------------------------------------------------------------------
+// Núcleo / identidad
+// ---------------------------------------------------------------------------
+
+model Studio {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  address         String?
+  phone           String?
+  whatsappNumber  String?
+  email           String?
+  instagramHandle String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  users            User[]
+  disciplines      Discipline[]
+  locations        Location[]
+  classTemplates   ClassTemplate[]
+  occurrences      ClassOccurrence[]
+  bookings         Booking[]
+  waitlist         WaitlistEntry[]
+  plans            Plan[]
+  memberships      Membership[]
+  payments         Payment[]
+  notificationLogs NotificationLog[]
+
+  @@map("studios")
+}
+
+enum Role {
+  ADMIN
+  PROFESOR
+  ALUMNO
+}
+
+model User {
+  id           String    @id @default(cuid())
+  studioId     String
+  studio       Studio    @relation(fields: [studioId], references: [id])
+  role         Role
+  email        String    @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  phone        String?
+  birthDate    DateTime? @db.Date
+  active       Boolean   @default(true)
+
+  // Solo aplica a usuarios con role = PROFESOR.
+  bio         String? @db.Text
+  photoUrl    String?
+  specialties String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  taughtClassTemplates ClassTemplate[]   @relation("TeacherClassTemplates")
+  taughtOccurrences    ClassOccurrence[] @relation("TeacherOccurrences")
+  bookings             Booking[]         @relation("StudentBookings")
+  waitlistEntries      WaitlistEntry[]
+  memberships          Membership[]
+  payments             Payment[]
+  attendanceMarks      Attendance[]      @relation("MarkedByTeacher")
+
+  @@index([studioId])
+  @@map("users")
+}
+
+model Location {
+  id       String  @id @default(cuid())
+  studioId String
+  studio   Studio  @relation(fields: [studioId], references: [id])
+  name     String
+  address  String?
+
+  classTemplates ClassTemplate[]
+  occurrences    ClassOccurrence[]
+
+  @@index([studioId])
+  @@map("locations")
+}
+
+model Discipline {
+  id          String  @id @default(cuid())
+  studioId    String
+  studio      Studio  @relation(fields: [studioId], references: [id])
+  name        String
+  slug        String
+  description String? @db.Text
+
+  classTemplates ClassTemplate[]
+  occurrences    ClassOccurrence[]
+
+  @@unique([studioId, slug])
+  @@index([studioId])
+  @@map("disciplines")
+}
+
+// ---------------------------------------------------------------------------
+// Agenda de clases
+// ---------------------------------------------------------------------------
+
+// Plantilla recurrente (ej: "Reformer con Male, lunes 9:00").
+// A partir de esto se generan las ClassOccurrence concretas.
+model ClassTemplate {
+  id           String     @id @default(cuid())
+  studioId     String
+  studio       Studio     @relation(fields: [studioId], references: [id])
+  disciplineId String
+  discipline   Discipline @relation(fields: [disciplineId], references: [id])
+  teacherId    String
+  teacher      User       @relation("TeacherClassTemplates", fields: [teacherId], references: [id])
+  locationId   String
+  location     Location   @relation(fields: [locationId], references: [id])
+
+  dayOfWeek       Int // 0 = domingo ... 6 = sábado
+  startTime       String // "HH:mm"
+  durationMinutes Int     @default(50)
+  capacity        Int     @default(8)
+  active          Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  occurrences ClassOccurrence[]
+
+  @@index([studioId])
+  @@map("class_templates")
+}
+
+enum OccurrenceStatus {
+  SCHEDULED
+  CANCELLED
+}
+
+// Instancia concreta de una clase en una fecha/hora real. Es sobre esto que
+// se reserva, se cancela y se controla el cupo.
+model ClassOccurrence {
+  id              String         @id @default(cuid())
+  studioId        String
+  studio          Studio         @relation(fields: [studioId], references: [id])
+  classTemplateId String?
+  classTemplate   ClassTemplate? @relation(fields: [classTemplateId], references: [id])
+  disciplineId    String
+  discipline      Discipline     @relation(fields: [disciplineId], references: [id])
+  teacherId       String
+  teacher         User           @relation("TeacherOccurrences", fields: [teacherId], references: [id])
+  locationId      String
+  location        Location       @relation(fields: [locationId], references: [id])
+
+  startAt  DateTime
+  endAt    DateTime
+  capacity Int
+  status   OccurrenceStatus @default(SCHEDULED)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bookings Booking[]
+  waitlist WaitlistEntry[]
+
+  @@index([studioId, startAt])
+  @@map("class_occurrences")
+}
+
+// ---------------------------------------------------------------------------
+// Reservas
+// ---------------------------------------------------------------------------
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+  RESCHEDULED
+  COMPLETED
+  NO_SHOW
+}
+
+model Booking {
+  id                String          @id @default(cuid())
+  studioId          String
+  studio            Studio          @relation(fields: [studioId], references: [id])
+  classOccurrenceId String
+  classOccurrence   ClassOccurrence @relation(fields: [classOccurrenceId], references: [id])
+  userId            String
+  user              User            @relation("StudentBookings", fields: [userId], references: [id])
+  membershipId      String?
+  membership        Membership?     @relation(fields: [membershipId], references: [id])
+
+  status      BookingStatus @default(CONFIRMED)
+  notes       String?       @db.Text
+  cancelledAt DateTime?
+
+  // Auto-referencia: si esta reserva nació de reprogramar otra.
+  rescheduledFromId String?  @unique
+  rescheduledFrom   Booking? @relation("BookingReschedule", fields: [rescheduledFromId], references: [id])
+  rescheduledTo     Booking? @relation("BookingReschedule")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attendance Attendance?
+
+  @@index([studioId])
+  @@index([classOccurrenceId])
+  @@index([userId])
+  @@map("bookings")
+}
+
+enum AttendanceStatus {
+  PRESENTE
+  AUSENTE
+  CANCELO
+  REPROGRAMO
+}
+
+// Registro que carga el profesor después de la clase. Separado de Booking
+// para no mezclar "estado de la reserva" con "qué pasó realmente en la clase".
+model Attendance {
+  id             String           @id @default(cuid())
+  bookingId      String           @unique
+  booking        Booking          @relation(fields: [bookingId], references: [id])
+  status         AttendanceStatus
+  notes          String?          @db.Text
+  markedByUserId String
+  markedByUser   User             @relation("MarkedByTeacher", fields: [markedByUserId], references: [id])
+  markedAt       DateTime         @default(now())
+
+  @@map("attendance")
+}
+
+enum WaitlistStatus {
+  WAITING
+  OFFERED
+  EXPIRED
+  CONVERTED
+}
+
+model WaitlistEntry {
+  id                String          @id @default(cuid())
+  studioId          String
+  studio            Studio          @relation(fields: [studioId], references: [id])
+  classOccurrenceId String
+  classOccurrence   ClassOccurrence @relation(fields: [classOccurrenceId], references: [id])
+  userId            String
+  user              User            @relation(fields: [userId], references: [id])
+
+  status         WaitlistStatus @default(WAITING)
+  offeredAt      DateTime?
+  offerExpiresAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studioId])
+  @@index([classOccurrenceId, status])
+  @@map("waitlist_entries")
+}
+
+// ---------------------------------------------------------------------------
+// Planes, membresías y pagos
+// ---------------------------------------------------------------------------
+
+model Plan {
+  id              String  @id @default(cuid())
+  studioId        String
+  studio          Studio  @relation(fields: [studioId], references: [id])
+  name            String
+  description     String?
+  classesIncluded Int? // null = plan ilimitado
+  durationDays    Int
+  price           Decimal @db.Decimal(10, 2)
+  featured        Boolean @default(false)
+  active          Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships Membership[]
+  payments    Payment[]
+
+  @@index([studioId])
+  @@map("plans")
+}
+
+enum MembershipStatus {
+  ACTIVE
+  EXPIRED
+  PAUSED
+  CANCELLED
+}
+
+model Membership {
+  id       String @id @default(cuid())
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id])
+  userId   String
+  user     User   @relation(fields: [userId], references: [id])
+  planId   String
+  plan     Plan   @relation(fields: [planId], references: [id])
+
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+
+  classesUsed Int @default(0)
+
+  status    MembershipStatus @default(ACTIVE)
+  autoRenew Boolean          @default(false)
+
+  // Pausa de membresía ("vacaciones").
+  pausedFrom  DateTime? @db.Date
+  pausedUntil DateTime? @db.Date
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bookings Booking[]
+  payments Payment[]
+
+  @@index([studioId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+enum PaymentProvider {
+  MERCADO_PAGO
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REFUNDED
+}
+
+model Payment {
+  id           String      @id @default(cuid())
+  studioId     String
+  studio       Studio      @relation(fields: [studioId], references: [id])
+  userId       String
+  user         User        @relation(fields: [userId], references: [id])
+  membershipId String?
+  membership   Membership? @relation(fields: [membershipId], references: [id])
+  // Plan que se intenta comprar/renovar — se completa desde el checkout;
+  // membershipId recién se completa cuando el pago se aprueba de verdad.
+  planId       String?
+  plan         Plan?       @relation(fields: [planId], references: [id])
+
+  provider          PaymentProvider @default(MERCADO_PAGO)
+  providerPaymentId String?
+  amount            Decimal         @db.Decimal(10, 2)
+  currency          String          @default("ARS")
+  status            PaymentStatus   @default(PENDING)
+  receiptUrl        String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studioId])
+  @@index([userId])
+  @@map("payments")
+}
+
+// ---------------------------------------------------------------------------
+// Notificaciones (WhatsApp / email)
+// ---------------------------------------------------------------------------
+
+enum NotificationChannel {
+  WHATSAPP
+  EMAIL
+}
+
+enum NotificationType {
+  BOOKING_CONFIRMED
+  BOOKING_CANCELLED
+  BOOKING_RESCHEDULED
+  CLASS_REMINDER_24H
+  CLASS_REMINDER_2H
+  WAITLIST_OFFER
+  MEMBERSHIP_EXPIRING
+  STUDIO_NEW_BOOKING
+  TEACHER_NEW_BOOKING
+  TEACHER_BOOKING_CANCELLED
+}
+
+enum NotificationStatus {
+  SENT
+  FAILED
+  SKIPPED_NOT_CONFIGURED
+}
+
+// Registro de cada intento de notificación — sirve tanto para no reenviar
+// duplicados (recordatorios, vencimientos) como para que el admin pueda ver
+// qué se mandó y qué falló, ya que WhatsApp/email son canales externos poco
+// confiables.
+model NotificationLog {
+  id       String @id @default(cuid())
+  studioId String
+  studio   Studio @relation(fields: [studioId], references: [id])
+
+  channel   NotificationChannel
+  type      NotificationType
+  recipient String
+  status    NotificationStatus
+  error     String?             @db.Text
+
+  bookingId       String?
+  membershipId    String?
+  waitlistEntryId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([studioId])
+  @@index([bookingId, type])
+  @@index([membershipId, type])
+  @@index([waitlistEntryId, type])
+  @@map("notification_logs")
+}
